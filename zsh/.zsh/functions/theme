@@ -1,38 +1,47 @@
 function theme {
-    local COLORSCHEME=$1
+    emulate -L zsh
+
     local ghostty_theme_cfg=$HOME/.config/ghostty/auto/theme.ghostty
-    local current_scheme=$(< $HOME/.colorscheme 2>/dev/null)
+    local swatch=$HOME/.zsh/bin/ghostty-theme-swatch
+    local tmux_sync=$HOME/.zsh/bin/tmux-sync-ghostty-theme
+    local current=$(<$HOME/.colorscheme 2>/dev/null)
+    local selected=$1
 
-    # Gather themes
-    typeset -U themes
-    themes=("${(@f)$(ghostty +list-themes 2>/dev/null | sed 's/ (resources)//')}")
+    case $selected in
+        '')
+            print -r -- "$current"
+            return 0
+            ;;
+        -h|--help)
+            print -r -- 'theme            print the current theme'
+            print -r -- 'theme NAME       switch to NAME'
+            print -r -- 'theme -          pick with fzf'
+            print -r -- 'theme <TAB>      pick from the completion grid'
+            print -r -- 'theme **<TAB>    pick with fzf, insert on the command line'
+            return 0
+            ;;
+        -)
+            selected=$(ghostty-themes | fzf \
+                --prompt="theme [$current]> " \
+                --preview="$swatch {}" \
+                --preview-window='down,12,border-top')
+            [[ -n $selected ]] || return 0
+            ;;
+    esac
 
-    # If no argument provided, open fzf picker
-    if [[ -z $COLORSCHEME ]]; then
-        COLORSCHEME=$(printf '%s\n' "${themes[@]}" | fzf --prompt="Theme>")
-
-        # If user cancelled fzf
-        [[ -z $COLORSCHEME ]] && return 0
-    fi
-
-    # Given theme equals current > don't do anything
-    if [[ "$current_scheme" == "$COLORSCHEME" ]]; then
-        echo "'$COLORSCHEME' already in use."
+    if [[ "$current" == "$selected" ]]; then
+        print -r -- "'$selected' already in use."
         return 0
     fi
 
-    print -r -- "$COLORSCHEME" >$HOME/.colorscheme
+    print -r -- "$selected" >$HOME/.colorscheme
 
-    # Update Ghostty config and reload
     if [[ -d $HOME/.config/ghostty ]]; then
         mkdir -p "${ghostty_theme_cfg:h}"
-        print -r -- "theme = $COLORSCHEME" >"$ghostty_theme_cfg"
+        print -r -- "theme = $selected" >"$ghostty_theme_cfg"
     fi
 
-    local tmux_theme_sync=$HOME/.zsh/bin/tmux-sync-ghostty-theme
-    if [[ -x $tmux_theme_sync ]]; then
-        if ! "$tmux_theme_sync" "$COLORSCHEME"; then
-            print -u2 -- "Could not update tmux colors for '$COLORSCHEME'."
-        fi
+    if [[ -x $tmux_sync ]] && ! "$tmux_sync" "$selected"; then
+        print -u2 -- "Could not update tmux colors for '$selected'."
     fi
 }

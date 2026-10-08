@@ -110,6 +110,13 @@ else
   compinit -C
 fi
 
+# `theme <TAB>` opens an interactive multi-column grid: type to narrow it,
+# arrows to move, Enter to accept. `theme **<TAB>` opens fzf instead.
+zmodload -i zsh/complist
+zstyle ':completion:*:*:theme:*' menu select interactive
+zstyle ':completion:*:*:theme:*' matcher-list 'm:{a-zA-Z}={A-Za-z}' 'l:|=* r:|=*'
+zstyle ':completion:*:*:theme:*' list-packed true
+
 
 # Third party settings                                                      {{{1
 # ------------------------------------------------------------------------------

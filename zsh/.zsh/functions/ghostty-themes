@@ -1,0 +1,19 @@
+# List available Ghostty theme names, one per line.
+# User themes shadow bundled themes with the same name.
+
+emulate -L zsh
+setopt null_glob
+
+local -a themes
+themes=(
+    ${XDG_CONFIG_HOME:-$HOME/.config}/ghostty/themes/*(.:t)
+    ${GHOSTTY_RESOURCES_DIR:-/Applications/Ghostty.app/Contents/Resources/ghostty}/themes/*(.:t)
+)
+
+# Fallback when neither directory exists (unknown install layout).
+if (( ! $#themes )) && (( $+commands[ghostty] )); then
+    themes=(${${(f)"$(ghostty +list-themes --plain 2>/dev/null)"}%% \(*})
+fi
+
+typeset -U themes
+print -rl -- $themes
