@@ -7,6 +7,11 @@ function theme {
     local current=$(<$HOME/.colorscheme 2>/dev/null)
     local selected=$1
 
+    if (( $# > 1 )); then
+        print -u2 -- "theme: too many arguments. Use 'theme -' or 'theme **<TAB>'."
+        return 2
+    fi
+
     case $selected in
         '')
             print -r -- "$current"
@@ -24,7 +29,7 @@ function theme {
             selected=$(ghostty-themes | fzf \
                 --prompt="theme [$current]> " \
                 --preview="$swatch {}" \
-                --preview-window='down,12,border-top')
+                --preview-window='right,60%,border-left')
             [[ -n $selected ]] || return 0
             ;;
     esac

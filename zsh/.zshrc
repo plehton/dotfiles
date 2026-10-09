@@ -23,7 +23,6 @@ fpath=($HOME/.zsh/functions/ $HOME/.zsh/completions/ \
   $fpath)
 typeset -U path fpath
 
-
 # History
 #
 HISTFILE=~/.history

@@ -1,5 +1,4 @@
 # opencode
 export EDITOR=nvim
-[[ -d $HOME/.opencode/bin ]] && path=($HOME/.opencode/bin $path)
-
+path=($HOME/bin $path)
 export LESS=RFX

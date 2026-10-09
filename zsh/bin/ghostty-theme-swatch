@@ -1,0 +1,151 @@
+#!/usr/bin/env zsh
+
+# Render a Ghostty-like theme preview for fzf.
+
+emulate -L zsh
+setopt null_glob
+
+local name=$1
+if [[ -z $name ]]; then
+    print -u2 -- 'usage: ghostty-theme-swatch THEME'
+    exit 2
+fi
+
+local -a dirs=(
+    ${XDG_CONFIG_HOME:-$HOME/.config}/ghostty/themes
+    ${GHOSTTY_RESOURCES_DIR:-/Applications/Ghostty.app/Contents/Resources/ghostty}/themes
+)
+
+local file dir
+for dir in $dirs; do
+    [[ -f $dir/$name ]] && { file=$dir/$name; break }
+done
+
+if [[ -z $file ]]; then
+    print -r -- 'No theme found!'
+    print -r -- "  $name"
+    exit 0
+fi
+
+typeset -A palette
+local background='' foreground='' cursor='' line key value idx color
+while IFS= read -r line; do
+    [[ $line == *'='* ]] || continue
+
+    key=${${line%%=*}//[[:space:]]/}
+    value=${${line#*=}//[[:space:]]/}
+
+    case $key in
+        palette)
+            idx=${value%%=*}
+            color=${value#*=}
+            [[ $idx == <-> ]] && palette[$idx]=$color
+            ;;
+        background) background=$value ;;
+        foreground) foreground=$value ;;
+        cursor-color) cursor=$value ;;
+    esac
+done <"$file"
+
+typeset -A fallback=(
+    [0]='#1d1f21' [1]='#cc6666' [2]='#b5bd68' [3]='#f0c674'
+    [4]='#81a2be' [5]='#b294bb' [6]='#8abeb7' [7]='#c5c8c6'
+    [8]='#666666' [9]='#d54e53' [10]='#b9ca4a' [11]='#e7c547'
+    [12]='#7aa6da' [13]='#c397d8' [14]='#70c0b1' [15]='#eaeaea'
+)
+
+for idx in {0..15}; do
+    [[ -n ${palette[$idx]} ]] || palette[$idx]=${fallback[$idx]}
+done
+
+[[ -n $background ]] || background=${palette[0]}
+[[ -n $foreground ]] || foreground=${palette[15]}
+[[ -n $cursor ]] || cursor=${palette[5]}
+
+rgb() {
+    local hex=${1#\#}
+    (( ${#hex} == 6 )) || return 1
+    [[ $hex == [0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F] ]] || return 1
+    print -nr -- "$((16#${hex[1,2]}));$((16#${hex[3,4]}));$((16#${hex[5,6]}))"
+}
+
+local reset=$'\e[0m'
+paint() {
+    local fg=$1 bg=$2 text=$3 seq='' comp
+    if [[ -n $fg ]]; then
+        comp=$(rgb "$fg") || comp='255;255;255'
+        seq+=$'\e[38;2;'; seq+="$comp"; seq+='m'
+    fi
+    if [[ -n $bg ]]; then
+        comp=$(rgb "$bg") || comp='0;0;0'
+        seq+=$'\e[48;2;'; seq+="$comp"; seq+='m'
+    fi
+    print -nr -- "${seq}${text}${reset}"
+}
+
+render_line() {
+    local n=$1 text=$2 gutter=$3
+    print -r -- "  $(paint "$gutter" '' "$(printf ' %3d   │' $n)") $text"
+}
+
+local gutter=${palette[8]}
+local kw=${palette[13]}
+local ident=${palette[10]}
+local str=${palette[11]}
+local accent=${palette[14]}
+
+print -r -- "  $(paint "$foreground" "$background" ' Ghostty Theme Preview ')"
+print -r -- "  $(paint "$accent" '' "$name") $(paint "$gutter" '' "($file)")"
+print
+
+local row col swatch
+for row in 0 8; do
+    swatch='  '
+    for col in {0..7}; do
+        idx=$((row + col))
+        swatch+="$(paint "$gutter" '' "$(printf '%02X' $idx)")"
+        swatch+=' '
+        swatch+="$(paint '' "${palette[$idx]}" '    ')"
+        swatch+=' '
+    done
+    print -r -- "$swatch"
+done
+
+print
+print -r -- "  bg $(paint '' "$background" '      ')  fg $(paint "$foreground" "$background" ' sample text ')  cursor $(paint "$cursor" '' '▮')"
+print
+print -r -- "  $(paint "$accent" '' '→') $(paint "$foreground" '' 'bat ')$(paint "$ident" '' 'ziggzagg.zig')"
+print -r -- "  $(paint "$gutter" '' '───────┬──────────────────────────────────────────────')"
+
+local l1 l3 l4 l5 l6 l7 l8 l9 l10 l11 l12 l13 l14
+l1="$(paint "$kw" '' 'const') std = @import($(paint "$str" '' '"std"'));"
+l3="$(paint "$kw" '' 'pub') $(paint "$kw" '' 'fn') $(paint "$ident" '' 'main')() $(paint "$kw" '' 'void') {"
+l4="    $(paint "$kw" '' 'const') stdout = std.io.getStdOut().writer();"
+l5="    $(paint "$kw" '' 'var') i: usize = 1;"
+l6="    $(paint "$kw" '' 'while') (i <= 15) : (i += 1) {"
+l7="        $(paint "$kw" '' 'if') (i % 15 == 0) {"
+l8="            $(paint "$kw" '' 'try') stdout.writeAll($(paint "$str" '' '"ZiggZagg\\n"'));"
+l9="        } $(paint "$kw" '' 'else if') (i % 3 == 0) {"
+l10="            $(paint "$kw" '' 'try') stdout.writeAll($(paint "$str" '' '"Zigg\\n"'));"
+l11="        } $(paint "$kw" '' 'else if') (i % 5 == 0) {"
+l12="            $(paint "$kw" '' 'try') stdout.writeAll($(paint "$str" '' '"Zagg\\n"'));"
+l13="        } $(paint "$kw" '' 'else') {"
+l14="            $(paint "$kw" '' 'try') stdout.print($(paint "$str" '' '"{d}\\n"'), .{i});"
+
+render_line 1 "$l1" "$gutter"
+render_line 2 '' "$gutter"
+render_line 3 "$l3" "$gutter"
+render_line 4 "$l4" "$gutter"
+render_line 5 "$l5" "$gutter"
+render_line 6 "$l6" "$gutter"
+render_line 7 "$l7" "$gutter"
+render_line 8 "$l8" "$gutter"
+render_line 9 "$l9" "$gutter"
+render_line 10 "$l10" "$gutter"
+render_line 11 "$l11" "$gutter"
+render_line 12 "$l12" "$gutter"
+render_line 13 "$l13" "$gutter"
+render_line 14 "$l14" "$gutter"
+render_line 15 '        }' "$gutter"
+render_line 16 '    }' "$gutter"
+render_line 17 '}' "$gutter"
