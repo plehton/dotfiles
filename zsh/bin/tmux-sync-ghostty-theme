@@ -1,8 +1,12 @@
 #!/bin/sh
 
 # Derive tmux pane colors from the selected Ghostty theme.
-# Adjust this value to change the inactive-pane tint.
-TMUX_THEME_TINT=0.3
+# The dim rules are perceptual: OKLab lightness for surfaces, APCA contrast
+# for text. The constants are calibrated so dark and light themes show the
+# same visual difference between active and inactive panes.
+TMUX_THEME_BG_STEP=0.05    # OKLab lightness lost by the inactive background
+TMUX_THEME_TEXT_DIM=0.6   # inactive text keeps this share of active contrast
+TMUX_THEME_TEXT_FLOOR=30   # inactive text never drops below this APCA Lc
 
 TMUX_THEME_FILE=${XDG_CONFIG_HOME:-$HOME/.config}/tmux/theme.conf
 
@@ -61,40 +65,136 @@ FOREGROUND=$(normalize_color "${THEME_FOREGROUND:-$DEFAULT_FOREGROUND}") || {
   exit 1
 }
 
-COLORS=$(awk -v bg="$BACKGROUND" -v fg="$FOREGROUND" -v tint="$TMUX_THEME_TINT" '
-  function hex_value(c,    digits, i, value) {
-    digits = "0123456789abcdef"
-    value = 0
-    c = tolower(c)
-    for (i = 1; i <= length(c); i++)
-      value = value * 16 + index(digits, substr(c, i, 1)) - 1
-    return value
+COLORS=$(awk -v bg="$BACKGROUND" -v fg="$FOREGROUND" \
+  -v step="$TMUX_THEME_BG_STEP" \
+  -v ratio="$TMUX_THEME_TEXT_DIM" \
+  -v floorv="$TMUX_THEME_TEXT_FLOOR" '
+  function cbrt(x) { return x < 0 ? -((-x) ^ (1 / 3)) : x ^ (1 / 3) }
+  function abs(x) { return x < 0 ? -x : x }
+  function hexv(s,    i, d, v) {
+    d = "0123456789abcdef"
+    s = tolower(s)
+    v = 0
+    for (i = 1; i <= length(s); i++) v = v * 16 + index(d, substr(s, i, 1)) - 1
+    return v
   }
-  function channel(color, offset) {
-    return hex_value(substr(color, offset, 2))
+  function clip(v) { return v < 0 ? 0 : (v > 255 ? 255 : int(v + 0.5)) }
+  function hexout(r, g, b) {
+    return sprintf("#%02x%02x%02x", clip(r), clip(g), clip(b))
   }
-  function blended(a, b) {
-    return int(a * (1 - tint) + b * tint + 0.5)
+  function s2l(c) {
+    c = c / 255
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ^ 2.4
   }
-  function lighten(val) {
-    return int(val * (1 - tint) + 255 * factor + 0.5)
+  function l2s(c) {
+    if (c < 0) c = 0
+    if (c > 1) c = 1
+    return 255 * (c <= 0.0031308 ? 12.92 * c : 1.055 * (c ^ (1 / 2.4)) - 0.055)
   }
-  function darken(val) {
-    return int(val * (1 - tint) + 0.5)
+  # sRGB to OKLab, results in OL, OA, OB
+  function to_oklab(r, g, b,    R, G, B, l, m, n) {
+    R = s2l(r)
+    G = s2l(g)
+    B = s2l(b)
+    l = cbrt(0.4122214708 * R + 0.5363325363 * G + 0.0514459929 * B)
+    m = cbrt(0.2119034982 * R + 0.6806995451 * G + 0.1073969566 * B)
+    n = cbrt(0.0883024619 * R + 0.2817188376 * G + 0.6299787005 * B)
+    OL = 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * n
+    OA = 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * n
+    OB = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * n
   }
-  function color(r, g, b) {
-    return sprintf("#%02x%02x%02x", r, g, b)
+  # OKLab to sRGB, results in RR, GG, BB
+  function from_oklab(L, A, B,    l, m, n) {
+    l = L + 0.3963377774 * A + 0.2158037573 * B
+    m = L - 0.1055613458 * A - 0.0638541728 * B
+    n = L - 0.0894841775 * A - 1.2914855480 * B
+    l = l * l * l
+    m = m * m * m
+    n = n * n * n
+    RR = l2s(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * n)
+    GG = l2s(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * n)
+    BB = l2s(-0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * n)
+  }
+  function lum(r, g, b) {
+    return 0.2126 * s2l(r) + 0.7152 * s2l(g) + 0.0722 * s2l(b)
+  }
+  # APCA lightness contrast of text (tr,tg,tb) on background (br,bg2,bb)
+  function apca(tr, tg, tb, br, bg2, bb,    yt, yb, s) {
+    yt = ap_y(tr, tg, tb)
+    yb = ap_y(br, bg2, bb)
+    if (yb > yt) s = (yb ^ 0.56 - yt ^ 0.57) * 1.14
+    else s = (yb ^ 0.65 - yt ^ 0.62) * 1.14
+    if (s < 0.1 && s > -0.1) return 0
+    return s > 0 ? (s - 0.027) * 100 : (s + 0.027) * 100
+  }
+  function ap_y(r, g, b,    y) {
+    y = (r / 255) ^ 2.4 * 0.2126729 + (g / 255) ^ 2.4 * 0.7151522 + (b / 255) ^ 2.4 * 0.072175
+    return y < 0.022 ? y + (0.022 - y) ^ 1.414 : y
+  }
+  # luminance of color (FA,FB) at OKLab lightness L
+  function lum_at(L) {
+    from_oklab(L, FA, FB)
+    return lum(RR, GG, BB)
   }
   BEGIN {
     bg = substr(bg, 2)
     fg = substr(fg, 2)
-    inactive_bg = color(darken(channel(bg, 1)),
-                        darken(channel(bg, 3)),
-                        darken(channel(bg, 5)))
-    inactive_fg = color(darken(channel(fg, 1)),
-                        darken(channel(fg, 3)),
-                        darken(channel(fg, 5)))
-    print inactive_fg " " inactive_bg
+    br = hexv(substr(bg, 1, 2))
+    bi = hexv(substr(bg, 3, 2))
+    bj = hexv(substr(bg, 5, 2))
+    fr = hexv(substr(fg, 1, 2))
+    fi = hexv(substr(fg, 3, 2))
+    fj = hexv(substr(fg, 5, 2))
+
+    # Inactive background: constant OKLab lightness step, chroma kept.
+    to_oklab(br, bi, bj)
+    L = OL - step
+    if (L < 0) L = 0
+    from_oklab(L, OA, OB)
+    ibr = RR
+    ibi = GG
+    ibj = BB
+
+    # Inactive text: keep a constant share of the active perceptual contrast.
+    # Move along the lightness axis only, on the same side of the background
+    # as the active color, so polarity never flips.
+    to_oklab(fr, fi, fj)
+    FA = OA
+    FB = OB
+    Lfg = OL
+    Ybg = lum(ibr, ibi, ibj)
+    active = abs(apca(fr, fi, fj, br, bi, bj))
+    target = ratio * active
+    if (target < floorv) target = floorv
+
+    lo = 0
+    hi = 1
+    for (i = 0; i < 40; i++) {
+      mid = (lo + hi) / 2
+      if (lum_at(mid) < Ybg) lo = mid
+      else hi = mid
+    }
+    if (lum(fr, fi, fj) < Ybg) {
+      Leq = hi
+      sg = -1
+      umax = Leq - Lfg
+    } else {
+      Leq = lo
+      sg = 1
+      umax = Lfg - Leq
+    }
+
+    lo = 0
+    hi = umax
+    for (i = 0; i < 40; i++) {
+      mid = (lo + hi) / 2
+      from_oklab(sg > 0 ? Leq + mid : Leq - mid, FA, FB)
+      if (abs(apca(RR, GG, BB, ibr, ibi, ibj)) > target) hi = mid
+      else lo = mid
+    }
+    from_oklab(sg > 0 ? Leq + (lo + hi) / 2 : Leq - (lo + hi) / 2, FA, FB)
+
+    print hexout(RR, GG, BB) " " hexout(ibr, ibi, ibj)
   }
 ')
 

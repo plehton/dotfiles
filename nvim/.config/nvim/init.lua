@@ -55,4 +55,4 @@ vim.cmd.colorscheme("ayu-mirage")
 
 -- Use terminal bg
 vim.api.nvim_set_hl(0, "Normal", { bg = "none" })
-require("pjl.dim").setup({ factor = 0.7 })
+require("pjl.dim").setup()
