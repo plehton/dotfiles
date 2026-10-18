@@ -7,6 +7,6 @@ _fzf_complete_theme_post() { sed "s/.*/'&'/" }
 
 _fzf_complete \
     --prompt='theme> ' \
-    --preview="$HOME/.zsh/bin/ghostty-theme-swatch {}" \
+    --preview="$HOME/bin/ghostty-theme-swatch {}" \
     --preview-window='down,12,border-top' \
     -- "$@" < <(ghostty-themes)

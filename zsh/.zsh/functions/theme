@@ -2,8 +2,8 @@ function theme {
     emulate -L zsh
 
     local ghostty_theme_cfg=$HOME/.config/ghostty/auto/theme.ghostty
-    local swatch=$HOME/.zsh/bin/ghostty-theme-swatch
-    local tmux_sync=$HOME/.zsh/bin/tmux-sync-ghostty-theme
+    local swatch=$HOME/bin/ghostty-theme-swatch
+    local tmux_sync=$HOME/bin/tmux-sync-ghostty-theme
     local current=$(<$HOME/.colorscheme 2>/dev/null)
     local selected=$1
 
