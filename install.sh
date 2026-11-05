@@ -15,6 +15,7 @@ stows_common=(
 stows_macos=(
     ghostty
     karabiner
+    rex
 )
 
 stows_wsl=()
